@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Too Many Tabs Fixer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0f0f0f;
+            color: #ffffff;
+            font-family: 'Segoe UI', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            padding: 40px 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 750px;
+        }
+
+        h1 {
+            font-size: 2rem;
+            color: #a78bfa;
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            color: #888;
+            margin-bottom: 32px;
+            font-size: 0.95rem;
+        }
+
+        /* ── Input Area ── */
+        textarea {
+            width: 100%;
+            height: 200px;
+            background: #1a1a1a;
+            border: 2px solid #333;
+            border-radius: 16px;
+            padding: 16px;
+            color: #fff;
+            font-size: 0.9rem;
+            font-family: 'Segoe UI', sans-serif;
+            resize: vertical;
+            outline: none;
+            transition: border-color 0.3s;
+            margin-bottom: 16px;
+        }
+
+        textarea:focus {
+            border-color: #a78bfa;
+        }
+
+        textarea::placeholder {
+            color: #555;
+        }
+
+        /* ── Button ── */
+        button {
+            width: 100%;
+            padding: 14px;
+            background: #a78bfa;
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s;
+            margin-bottom: 32px;
+        }
+
+        button:hover { background: #7c3aed; }
+        button:disabled { background: #444; cursor: not-allowed; }
+
+        /* ── Loading ── */
+        #loading {
+            display: none;
+            text-align: center;
+            color: #888;
+            margin-bottom: 24px;
+        }
+
+        .spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 2px solid #333;
+            border-top-color: #a78bfa;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── Results ── */
+        #results { display: none; }
+
+        .cluster {
+            background: #1a1a1a;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 20px;
+            border: 1px solid #2a2a2a;
+        }
+
+        .cluster-topic {
+            font-size: 1.1rem;
+            font-weight: bold;
+            color: #a78bfa;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .tab-item {
+            padding: 12px 0;
+            border-bottom: 1px solid #222;
+        }
+
+        .tab-item:last-child { border-bottom: none; }
+
+        .tab-url {
+            font-size: 0.8rem;
+            color: #a78bfa;
+            text-decoration: none;
+            display: block;
+            margin-bottom: 4px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .tab-url:hover { text-decoration: underline; }
+
+        .tab-summary {
+            font-size: 0.9rem;
+            color: #ccc;
+            line-height: 1.5;
+        }
+
+        /* ── Stats bar ── */
+        .stats {
+            background: #1a1a1a;
+            border-radius: 12px;
+            padding: 16px 20px;
+            margin-bottom: 24px;
+            display: flex;
+            gap: 24px;
+            font-size: 0.9rem;
+            color: #888;
+        }
+
+        .stats span { color: #a78bfa; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>"Too Many Tabs" Fixer ✦</h1>
+        <p class="subtitle">Paste your URLs below — AI will summarise and group them by topic so you can close everything confidently.</p>
+
+        <!-- URL Input -->
+        <textarea 
+            id="urlInput" 
+            placeholder="Paste your URLs here, one per line:&#10;https://example.com&#10;https://another-site.com&#10;https://yet-another.com"
+        ></textarea>
+
+        <!-- Process Button -->
+        <button id="processBtn" onclick="processTabs()">
+            Fix My Tabs with AI ✦
+        </button>
+
+        <!-- Loading -->
+        <div id="loading">
+            <span class="spinner"></span>
+            <span id="loadingText">Scraping and summarising your tabs...</span>
+        </div>
+
+        <!-- Results -->
+        <div id="results">
+            <!-- Stats -->
+            <div class="stats">
+                <div>Tabs processed: <span id="tabCount">0</span></div>
+                <div>Topic clusters: <span id="clusterCount">0</span></div>
+            </div>
+
+            <!-- Clusters -->
+            <div id="clusters"></div>
+        </div>
+    </div>
+
+    <script>
+        async function processTabs() {
+            const input = document.getElementById("urlInput").value.trim();
+            if (!input) return alert("Please paste some URLs first!");
+
+            // Split by newlines and filter empty lines
+            // Why? User might have blank lines between URLs
+            const urls = input.split("\n").filter(u => u.trim() !== "");
+
+            if (urls.length === 0) return alert("No valid URLs found!");
+
+            // Show loading state
+            document.getElementById("loading").style.display = "block";
+            document.getElementById("results").style.display = "none";
+            document.getElementById("processBtn").disabled = true;
+            document.getElementById("loadingText").textContent = 
+                `Scraping and summarising ${urls.length} tabs... this may take a moment`;
+
+            try {
+                // Why JSON.stringify? We're sending data as JSON to Flask
+                const response = await fetch("/process", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ urls: urls })
+                });
+
+                const data = await response.json();
+
+                document.getElementById("loading").style.display = "none";
+                document.getElementById("processBtn").disabled = false;
+
+                if (data.error) {
+                    alert("Error: " + data.error);
+                    return;
+                }
+
+                displayResults(data, urls.length);
+
+            } catch (error) {
+                document.getElementById("loading").style.display = "none";
+                document.getElementById("processBtn").disabled = false;
+                alert("Something went wrong. Please try again.");
+            }
+        }
+
+        function displayResults(data, totalTabs) {
+            const clusters = data.clusters || [];
+
+            // Update stats
+            document.getElementById("tabCount").textContent = totalTabs;
+            document.getElementById("clusterCount").textContent = clusters.length;
+
+            // Build cluster cards
+            const container = document.getElementById("clusters");
+            container.innerHTML = "";
+
+            // Topic emojis to make it look nice
+            const emojis = ["📁", "🔖", "💡", "🌐", "📚", "🛠️", "🎯", "⚡"];
+
+            clusters.forEach((cluster, index) => {
+                const emoji = emojis[index % emojis.length];
+                const urls = cluster.urls || [];
+
+                let tabsHTML = "";
+                urls.forEach(item => {
+                    tabsHTML += `
+                        <div class="tab-item">
+                            <a href="${item.url}" target="_blank" class="tab-url">${item.url}</a>
+                            <p class="tab-summary">${item.summary}</p>
+                        </div>
+                    `;
+                });
+
+                container.innerHTML += `
+                    <div class="cluster">
+                        <div class="cluster-topic">${emoji} ${cluster.topic}</div>
+                        ${tabsHTML}
+                    </div>
+                `;
+            });
+
+            document.getElementById("results").style.display = "block";
+        }
+    </script>
+</body>
+</html>
